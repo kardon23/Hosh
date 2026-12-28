@@ -26,9 +26,13 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
           if (process.env.CAPACITOR_BUILD !== 'true') {
-            const apkSrc = path.resolve(__dirname, 'app Android/HooshOffline.apk');
+            const apkCandidates = [
+              path.resolve(__dirname, 'پلاگین/HooshOffline.apk'),
+              path.resolve(__dirname, 'app Android/HooshOffline.apk'),
+            ];
+            const apkSrc = apkCandidates.find(p => fs.existsSync(p));
             const apkDistDir = path.resolve(distDir, 'download');
-            if (fs.existsSync(distDir) && fs.existsSync(apkSrc)) {
+            if (fs.existsSync(distDir) && apkSrc) {
               fs.mkdirSync(apkDistDir, {recursive: true});
               fs.copyFileSync(apkSrc, path.resolve(apkDistDir, 'HooshOffline.apk'));
             }
@@ -39,8 +43,12 @@ export default defineConfig(() => {
         name: 'serve-android-apk',
         configureServer(server) {
           server.middlewares.use('/download/HooshOffline.apk', (_req, res, next) => {
-            const apkPath = path.resolve(__dirname, 'app Android/HooshOffline.apk');
-            if (!fs.existsSync(apkPath)) {
+            const apkCandidates = [
+              path.resolve(__dirname, 'پلاگین/HooshOffline.apk'),
+              path.resolve(__dirname, 'app Android/HooshOffline.apk'),
+            ];
+            const apkPath = apkCandidates.find(p => fs.existsSync(p));
+            if (!apkPath) {
               return next();
             }
             const stat = fs.statSync(apkPath);
