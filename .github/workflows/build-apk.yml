@@ -65,8 +65,8 @@ jobs:
           git -C /tmp/sd-src submodule update --init --depth 1 ggml || true
           python3 scripts/patch-sd-android.py /tmp/sd-src
 
-          CMAKE_BIN=$(find "${{ env.ANDROID_HOME }}/cmake" -name cmake -type f | head -n 1)
-          NINJA_BIN=$(find "${{ env.ANDROID_HOME }}/cmake" -name ninja -type f | head -n 1)
+          CMAKE_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/cmake"
+          NINJA_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/ninja"
 
           "$CMAKE_BIN" -S android/app/src/main/cpp/sd_jni -B /tmp/sd-build \
             -G Ninja \

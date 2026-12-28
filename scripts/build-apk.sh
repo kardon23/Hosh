@@ -35,8 +35,8 @@ git clone --depth 1 https://github.com/leejet/stable-diffusion.cpp.git "$SD_SRC"
 git -C "$SD_SRC" submodule update --init --depth 1 ggml || true
 python3 "$ROOT_DIR/scripts/patch-sd-android.py" "$SD_SRC"
 
-CMAKE_BIN=$(find "$SDK_DIR/cmake" -name cmake -type f | head -n 1)
-NINJA_BIN=$(find "$SDK_DIR/cmake" -name ninja -type f | head -n 1)
+CMAKE_BIN="$SDK_DIR/cmake/3.22.1/bin/cmake"
+NINJA_BIN="$SDK_DIR/cmake/3.22.1/bin/ninja"
 
 "$CMAKE_BIN" -S "$ROOT_DIR/android/app/src/main/cpp/sd_jni" -B "$SD_BUILD" \
   -G Ninja \
