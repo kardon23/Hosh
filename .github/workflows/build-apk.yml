@@ -1,0 +1,150 @@
+name: Build HooshOffline Release APK (All Native AI Engines)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build HooshOffline Android APK (arm64-v8a)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Build web bundle & sync Capacitor Android
+        env:
+          CAPACITOR_BUILD: "true"
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK, NDK r27c & CMake
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Build-Tools 35, Platform 35 & NDK 27.2.12479018
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Download Sherpa-ONNX (Whisper STT + Piper/Kokoro TTS) Native Libraries
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a /tmp/sherpa-extract
+          curl -sSL -o /tmp/sherpa-onnx.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-android.tar.bz2"
+          tar -xjf /tmp/sherpa-onnx.tar.bz2 -C /tmp/sherpa-extract
+          find /tmp/sherpa-extract -path "*arm64-v8a/*.so" -exec cp -v {} android/app/src/main/jniLibs/arm64-v8a/ \;
+          rm -rf /tmp/sherpa-onnx.tar.bz2 /tmp/sherpa-extract
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Build Stable Diffusion JNI (libsd_jni.so) for arm64-v8a
+        env:
+          NDK_DIR: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: |
+          rm -rf /tmp/sd-src /tmp/sd-build
+          git clone --depth 1 https://github.com/leejet/stable-diffusion.cpp.git /tmp/sd-src
+          git -C /tmp/sd-src submodule update --init --depth 1 ggml || true
+          python3 scripts/patch-sd-android.py /tmp/sd-src
+
+          CMAKE_BIN=$(find "${{ env.ANDROID_HOME }}/cmake" -name cmake -type f | head -n 1)
+          NINJA_BIN=$(find "${{ env.ANDROID_HOME }}/cmake" -name ninja -type f | head -n 1)
+
+          "$CMAKE_BIN" -S android/app/src/main/cpp/sd_jni -B /tmp/sd-build \
+            -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DSD_CPP_DIR=/tmp/sd-src \
+            -DSD_WEBP=OFF \
+            -DSD_WEBM=OFF
+
+          "$CMAKE_BIN" --build /tmp/sd-build --target sd_jni -j 2
+          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded /tmp/sd-build/libsd_jni.so
+          cp /tmp/sd-build/libsd_jni.so android/app/src/main/jniLibs/arm64-v8a/libsd_jni.so
+          rm -rf /tmp/sd-src /tmp/sd-build
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Release APK (includes llama.cpp + mtmd JNI compilation)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Align & Sign Release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          BUILD_TOOLS="${{ env.ANDROID_HOME }}/build-tools/35.0.0"
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="/tmp/HooshOffline-aligned.apk"
+          OUT_APK="HooshOffline.apk"
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/hoosh-release.keystore
+            KS_PASS="${KEYSTORE_PASS}"
+            KS_ALIAS="${KEY_ALIAS}"
+            K_PASS="${KEY_PASS}"
+          else
+            KS_PASS="hooshOfflineRelease2026"
+            KS_ALIAS="hooshoffline"
+            K_PASS="hooshOfflineRelease2026"
+            keytool -genkeypair -v \
+              -keystore /tmp/hoosh-release.keystore \
+              -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$K_PASS" \
+              -dname "CN=HooshOffline, OU=MobileAI, O=HooshOffline, L=Tehran, C=IR"
+          fi
+
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks /tmp/hoosh-release.keystore \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$K_PASS" \
+            --out "$OUT_APK" \
+            "$ALIGNED_APK"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          rm -f /tmp/hoosh-release.keystore "$ALIGNED_APK"
+
+      - name: Verify Native Libraries Bundled Inside APK
+        run: |
+          ls -lh HooshOffline.apk
+          unzip -l HooshOffline.apk | grep "lib/arm64-v8a/"
+          for lib in libhoosh_llama.so libsd_jni.so libsherpa-onnx-jni.so libsherpa-onnx-c-api.so libsherpa-onnx-cxx-api.so libonnxruntime.so libc++_shared.so; do
+            unzip -l HooshOffline.apk | grep -q "lib/arm64-v8a/$lib" || { echo "MISSING $lib in APK!"; exit 1; }
+          done
+          echo "All 7 arm64-v8a native libraries verified inside HooshOffline.apk!"
+
+      - name: Upload Signed HooshOffline Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HooshOffline-Android-Release-APK
+          path: HooshOffline.apk
+          retention-days: 30
