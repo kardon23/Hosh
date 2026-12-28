@@ -39,6 +39,8 @@ jobs:
 
       - name: Setup Android SDK, NDK r27c & CMake
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android Build-Tools 35, Platform 35 & NDK 27.2.12479018
         run: |
