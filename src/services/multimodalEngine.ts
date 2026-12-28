@@ -1,9 +1,4 @@
 import {
-  AutoTokenizer,
-  MusicgenForConditionalGeneration,
-  env as transformersEnv,
-} from '@huggingface/transformers';
-import {
   AudioStudioItem,
   EngineModelInstallRecord,
   GeneratedImageItem,
@@ -390,7 +385,16 @@ export async function generateOfflineVideo(params: {
 // =========================================================================
 // D. Offline Music Generation (Xenova/musicgen-small Q4 ONNX)
 // =========================================================================
-function configureTransformersOfflineRuntime(record: EngineModelInstallRecord) {
+let transformersModulePromise: Promise<typeof import('@huggingface/transformers')> | null = null;
+function getTransformersModule() {
+  if (!transformersModulePromise) {
+    transformersModulePromise = import('@huggingface/transformers');
+  }
+  return transformersModulePromise;
+}
+
+async function configureTransformersOfflineRuntime(record: EngineModelInstallRecord) {
+  const { env: transformersEnv } = await getTransformersModule();
   activeMusicRecordRef = record;
   transformersEnv.allowRemoteModels = false;
   transformersEnv.allowLocalModels = false;
@@ -434,7 +438,8 @@ export async function generateOfflineMusic(params: {
   if (params.record.status !== 'ready') {
     throw new Error('مدل MusicGen-Small ONNX هنوز دانلود و تایید نشده است.');
   }
-  configureTransformersOfflineRuntime(params.record);
+  const { AutoTokenizer, MusicgenForConditionalGeneration } = await getTransformersModule();
+  await configureTransformersOfflineRuntime(params.record);
 
   if (params.onStatus) params.onStatus('در حال آماده‌سازی مدل MusicGen Q4 روی حافظه...');
   if (!musicGenTokenizerPromise) {

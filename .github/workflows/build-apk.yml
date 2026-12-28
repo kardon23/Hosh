@@ -111,20 +111,26 @@ jobs:
           OUT_APK="HooshOffline.apk"
 
           if [ -n "$KEYSTORE_B64" ]; then
+            if [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is set, but ANDROID_KEYSTORE_PASS or ANDROID_KEY_ALIAS secret is missing."
+              exit 1
+            fi
             echo "$KEYSTORE_B64" | base64 -d > /tmp/hoosh-release.keystore
-            KS_PASS="${KEYSTORE_PASS}"
-            KS_ALIAS="${KEY_ALIAS}"
-            K_PASS="${KEY_PASS}"
+            KS_PASS="$KEYSTORE_PASS"
+            KS_ALIAS="$KEY_ALIAS"
+            K_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
           else
-            KS_PASS="hooshOfflineRelease2026"
-            KS_ALIAS="hooshoffline"
-            K_PASS="hooshOfflineRelease2026"
+            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; generating ephemeral CI-only keystore for preview verification."
+            EPHEMERAL_PASS="$(openssl rand -hex 24)"
+            KS_PASS="$EPHEMERAL_PASS"
+            KS_ALIAS="hooshoffline-ci"
+            K_PASS="$EPHEMERAL_PASS"
             keytool -genkeypair -v \
               -keystore /tmp/hoosh-release.keystore \
               -alias "$KS_ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
+              -keyalg RSA -keysize 2048 -validity 365 \
               -storepass "$KS_PASS" -keypass "$K_PASS" \
-              -dname "CN=HooshOffline, OU=MobileAI, O=HooshOffline, L=Tehran, C=IR"
+              -dname "CN=HooshOffline-CI, OU=MobileAI, O=HooshOffline, C=IR"
           fi
 
           "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"

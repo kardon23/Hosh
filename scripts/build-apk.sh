@@ -56,39 +56,69 @@ NINJA_BIN=$(find "$SDK_DIR/cmake" -name ninja -type f | head -n 1)
 cp -f "$SD_BUILD/libsd_jni.so" "$ROOT_DIR/android/app/src/main/jniLibs/arm64-v8a/libsd_jni.so"
 rm -rf "$SD_SRC" "$SD_BUILD"
 
-# 3. Build Release APK cleanly inside staged temp directory
+# 3. Build APK cleanly inside staged temp directory
 rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR/node_modules/@capacitor"
+mkdir -p "$WORK_DIR/node_modules/@capacitor" "$OUT_DIR"
 cp -r "$ROOT_DIR/android" "$WORK_DIR/android"
 cp -r "$ROOT_DIR/node_modules/@capacitor/android" "$WORK_DIR/node_modules/@capacitor/android"
 
 printf "sdk.dir=%s\n" "$SDK_DIR" > "$WORK_DIR/android/local.properties"
 chmod +x "$WORK_DIR/android/gradlew"
-"$WORK_DIR/android/gradlew" -p "$WORK_DIR/android" :app:assembleRelease --no-daemon
 
-# 4. Align & sign Release APK into پلاگین/HooshOffline.apk
 BUILD_TOOLS="$SDK_DIR/build-tools/35.0.0"
-UNSIGNED_APK=$(find "$WORK_DIR/android/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
-KS_PATH="/tmp/hoosh-release.keystore"
+TEMP_KS_PATH=""
 ALIGNED_APK="/tmp/HooshOffline-aligned.apk"
+cleanup() {
+  rm -rf "$WORK_DIR" "$ALIGNED_APK"
+  if [ -n "$TEMP_KS_PATH" ] && [ -f "$TEMP_KS_PATH" ]; then
+    rm -f "$TEMP_KS_PATH"
+  fi
+}
+trap cleanup EXIT
 
-mkdir -p "$OUT_DIR"
-keytool -genkeypair -v \
-  -keystore "$KS_PATH" \
-  -alias "hooshoffline" \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -storepass "hooshOfflineRelease2026" -keypass "hooshOfflineRelease2026" \
-  -dname "CN=HooshOffline, OU=MobileAI, O=HooshOffline, L=Tehran, C=IR"
+if [ -n "${ANDROID_KEYSTORE_PATH:-}" ] && [ -n "${ANDROID_KEYSTORE_PASS:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ]; then
+  if [ ! -f "$ANDROID_KEYSTORE_PATH" ]; then
+    echo "Error: ANDROID_KEYSTORE_PATH does not exist: $ANDROID_KEYSTORE_PATH" >&2
+    exit 1
+  fi
+  "$WORK_DIR/android/gradlew" -p "$WORK_DIR/android" :app:assembleRelease --no-daemon
+  UNSIGNED_APK=$(find "$WORK_DIR/android/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
+  "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$ANDROID_KEYSTORE_PATH" \
+    --ks-key-alias "$ANDROID_KEY_ALIAS" \
+    --ks-pass "pass:$ANDROID_KEYSTORE_PASS" \
+    --key-pass "pass:${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}" \
+    --out "$OUT_DIR/HooshOffline.apk" \
+    "$ALIGNED_APK"
+  "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_DIR/HooshOffline.apk"
+elif [ "${ALLOW_EPHEMERAL_SIGN:-0}" = "1" ]; then
+  echo "ALLOW_EPHEMERAL_SIGN=1 set; generating ephemeral temporary keystore for local Release test."
+  TEMP_KS_PATH="/tmp/hoosh-ephemeral-$$.keystore"
+  EPHEMERAL_PASS="$(openssl rand -hex 24)"
+  "$WORK_DIR/android/gradlew" -p "$WORK_DIR/android" :app:assembleRelease --no-daemon
+  UNSIGNED_APK=$(find "$WORK_DIR/android/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
+  keytool -genkeypair -v \
+    -keystore "$TEMP_KS_PATH" \
+    -alias "hooshoffline-local" \
+    -keyalg RSA -keysize 2048 -validity 365 \
+    -storepass "$EPHEMERAL_PASS" -keypass "$EPHEMERAL_PASS" \
+    -dname "CN=HooshOffline-Local, OU=MobileAI, O=HooshOffline, C=IR"
+  "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$TEMP_KS_PATH" \
+    --ks-key-alias "hooshoffline-local" \
+    --ks-pass "pass:$EPHEMERAL_PASS" \
+    --key-pass "pass:$EPHEMERAL_PASS" \
+    --out "$OUT_DIR/HooshOffline.apk" \
+    "$ALIGNED_APK"
+  "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_DIR/HooshOffline.apk"
+else
+  echo "No ANDROID_KEYSTORE_* env vars provided; building debug-signed APK (:app:assembleDebug)."
+  echo "For release signing, set ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS (or ALLOW_EPHEMERAL_SIGN=1)."
+  "$WORK_DIR/android/gradlew" -p "$WORK_DIR/android" :app:assembleDebug --no-daemon
+  DEBUG_APK=$(find "$WORK_DIR/android/app/build/outputs/apk/debug" -name "*.apk" | head -n 1)
+  cp -f "$DEBUG_APK" "$OUT_DIR/HooshOffline.apk"
+fi
 
-"$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
-"$BUILD_TOOLS/apksigner" sign \
-  --ks "$KS_PATH" \
-  --ks-key-alias "hooshoffline" \
-  --ks-pass "pass:hooshOfflineRelease2026" \
-  --key-pass "pass:hooshOfflineRelease2026" \
-  --out "$OUT_DIR/HooshOffline.apk" \
-  "$ALIGNED_APK"
-
-"$BUILD_TOOLS/apksigner" verify --verbose "$OUT_DIR/HooshOffline.apk"
-rm -rf "$WORK_DIR" "$KS_PATH" "$ALIGNED_APK"
 ls -lh "$OUT_DIR/HooshOffline.apk"

@@ -19,16 +19,17 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const rootDir = import.meta.dirname;
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
           if (process.env.CAPACITOR_BUILD !== 'true') {
             const apkCandidates = [
-              path.resolve(__dirname, 'پلاگین/HooshOffline.apk'),
-              path.resolve(__dirname, 'app Android/HooshOffline.apk'),
+              path.resolve(rootDir, 'پلاگین/HooshOffline.apk'),
+              path.resolve(rootDir, 'app Android/HooshOffline.apk'),
             ];
             const apkSrc = apkCandidates.find(p => fs.existsSync(p));
             const apkDistDir = path.resolve(distDir, 'download');
@@ -43,9 +44,10 @@ export default defineConfig(() => {
         name: 'serve-android-apk',
         configureServer(server) {
           server.middlewares.use('/download/HooshOffline.apk', (_req, res, next) => {
+            const rootDir = import.meta.dirname;
             const apkCandidates = [
-              path.resolve(__dirname, 'پلاگین/HooshOffline.apk'),
-              path.resolve(__dirname, 'app Android/HooshOffline.apk'),
+              path.resolve(rootDir, 'پلاگین/HooshOffline.apk'),
+              path.resolve(rootDir, 'app Android/HooshOffline.apk'),
             ];
             const apkPath = apkCandidates.find(p => fs.existsSync(p));
             if (!apkPath) {
@@ -60,9 +62,39 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-capacitor',
+                test: /node_modules[\\/]@capacitor[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-onnx',
+                test: /node_modules[\\/](onnxruntime-web|onnxruntime-common)[\\/]/,
+                priority: 15,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

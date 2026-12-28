@@ -1,4 +1,4 @@
-import { Wllama, LoggerWithoutDebug, type WllamaChatMessage } from '@wllama/wllama';
+import type { Wllama, WllamaChatMessage } from '@wllama/wllama';
 import { DownloadedModel, EngineSettings, ChatMessage } from '../types';
 import { getAdapterForCategory, isTextLlmCategory } from './engineAdapters';
 import { isAndroidNativeEngineAvailable, getNativeLlamaPlugin } from './nativeLlamaBridge';
@@ -100,11 +100,12 @@ export class InferenceEngine {
     if (this.wllamaInstance) {
       return this.wllamaInstance;
     }
+    const { Wllama: WllamaCtor, LoggerWithoutDebug } = await import('@wllama/wllama');
     const base =
       typeof window !== 'undefined' ? window.location.origin : '';
     const localWasmUrl = `${base}/wllama/wllama.wasm`;
 
-    const instance = new Wllama(
+    const instance = new WllamaCtor(
       {
         default: localWasmUrl,
         'single-thread/wllama.wasm': localWasmUrl,

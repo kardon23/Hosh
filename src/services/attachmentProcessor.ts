@@ -1,15 +1,29 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import JSZip from 'jszip';
 import { AttachmentKind, ChatAttachment } from '../types';
 import {
   base64ToBlob,
   convertNativeFileUrl,
   getMultimodalEnginePlugin,
-  isAndroidMultimodalSupported,
 } from './nativeMultimodalBridge';
 
-if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+async function getPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import('pdfjs-dist').then(lib => {
+      if (typeof window !== 'undefined' && lib.GlobalWorkerOptions) {
+        lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+      }
+      return lib;
+    });
+  }
+  return pdfjsPromise;
+}
+
+let jszipPromise: Promise<typeof import('jszip')> | null = null;
+async function getJSZip() {
+  if (!jszipPromise) {
+    jszipPromise = import('jszip').then(m => ((m as any).default ?? m) as typeof import('jszip'));
+  }
+  return jszipPromise;
 }
 
 const SIZE_LIMITS: Record<AttachmentKind, number> = {
@@ -39,6 +53,7 @@ function classifyFile(mime: string, name: string): AttachmentKind | null {
 }
 
 export async function extractPdfTextFromBytes(bytes: Uint8Array): Promise<{ text: string; pages: number }> {
+  const pdfjsLib = await getPdfJs();
   const loadingTask = pdfjsLib.getDocument({
     data: bytes,
     useWorkerFetch: false,
@@ -66,6 +81,7 @@ export async function extractPdfTextFromBytes(bytes: Uint8Array): Promise<{ text
 }
 
 export async function extractDocxTextFromBytes(bytes: Uint8Array): Promise<string> {
+  const JSZip = await getJSZip();
   const zip = await JSZip.loadAsync(bytes);
   const docXmlFile = zip.file('word/document.xml');
   if (!docXmlFile) {

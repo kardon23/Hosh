@@ -3,13 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { AndroidTopBar, AndroidDrawerContent, AppTab } from './components/Navbar';
-import { ModelManager } from './components/ModelManager';
 import { ChatInterface } from './components/ChatInterface';
-import { SettingsScreen } from './components/SettingsScreen';
-import { MediaLibraryScreen, MediaStudioSubTab } from './components/MediaPlayerModal';
-import { StartupPermissionsModal } from './components/StartupPermissionsModal';
+import type { MediaStudioSubTab } from './components/MediaPlayerModal';
+
+const ModelManager = lazy(() =>
+  import('./components/ModelManager').then(m => ({ default: m.ModelManager }))
+);
+const SettingsScreen = lazy(() =>
+  import('./components/SettingsScreen').then(m => ({ default: m.SettingsScreen }))
+);
+const MediaLibraryScreen = lazy(() =>
+  import('./components/MediaPlayerModal').then(m => ({ default: m.MediaLibraryScreen }))
+);
+const StartupPermissionsModal = lazy(() =>
+  import('./components/StartupPermissionsModal').then(m => ({ default: m.StartupPermissionsModal }))
+);
 import {
   DownloadedModel,
   ChatSession,
@@ -352,56 +362,84 @@ export default function App() {
           )}
 
           {(activeTab === 'catalog' || activeTab === 'installed') && (
-            <ModelManager
-              initialSection={activeTab === 'installed' ? 'installed' : modelManagerInitialSection}
-              downloadedModels={downloadedModels}
-              setDownloadedModels={setDownloadedModels}
-              activeModel={activeModel}
-              setActiveModel={setActiveModel}
-              onLaunchRunner={() => setActiveTab('runner')}
-              onOpenEngineStudio={navigateToStudioForEngine}
-            />
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                  در حال بارگذاری مدیریت مدل‌ها...
+                </div>
+              }
+            >
+              <ModelManager
+                initialSection={activeTab === 'installed' ? 'installed' : modelManagerInitialSection}
+                downloadedModels={downloadedModels}
+                setDownloadedModels={setDownloadedModels}
+                activeModel={activeModel}
+                setActiveModel={setActiveModel}
+                onLaunchRunner={() => setActiveTab('runner')}
+                onOpenEngineStudio={navigateToStudioForEngine}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'media' && (
-            <MediaLibraryScreen
-              initialSubTab={mediaInitialSubTab}
-              audioItems={audioHistory}
-              videoItems={generatedVideos}
-              imageItems={generatedImages}
-              onDeleteAudio={handleDeleteAudio}
-              onDeleteVideo={handleDeleteVideo}
-              onDeleteImage={handleDeleteImage}
-              onUpdateAudioTranscript={handleUpdateAudioTranscript}
-              onAddAudio={item => setAudioHistory(prev => [item, ...prev])}
-              onAddVideo={item => setGeneratedVideos(prev => [item, ...prev])}
-              onAddImage={item => setGeneratedImages(prev => [item, ...prev])}
-              onNavigateToEngines={navigateToEngines}
-            />
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                  در حال بارگذاری استودیو و کتابخانه رسانه...
+                </div>
+              }
+            >
+              <MediaLibraryScreen
+                initialSubTab={mediaInitialSubTab}
+                audioItems={audioHistory}
+                videoItems={generatedVideos}
+                imageItems={generatedImages}
+                onDeleteAudio={handleDeleteAudio}
+                onDeleteVideo={handleDeleteVideo}
+                onDeleteImage={handleDeleteImage}
+                onUpdateAudioTranscript={handleUpdateAudioTranscript}
+                onAddAudio={item => setAudioHistory(prev => [item, ...prev])}
+                onAddVideo={item => setGeneratedVideos(prev => [item, ...prev])}
+                onAddImage={item => setGeneratedImages(prev => [item, ...prev])}
+                onNavigateToEngines={navigateToEngines}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'settings' && (
-            <SettingsScreen
-              downloadedModels={downloadedModels}
-              isFolderReady={isFolderReady}
-              onFolderProvisioned={() => setIsFolderReady(true)}
-              isDark={isDark}
-              onToggleDark={() => setIsDark(d => !d)}
-              onOpenPermissionsPrompt={() => setShowStartupPermissions(true)}
-            />
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+                  در حال بارگذاری تنظیمات...
+                </div>
+              }
+            >
+              <SettingsScreen
+                downloadedModels={downloadedModels}
+                isFolderReady={isFolderReady}
+                onFolderProvisioned={() => setIsFolderReady(true)}
+                isDark={isDark}
+                onToggleDark={() => setIsDark(d => !d)}
+                onOpenPermissionsPrompt={() => setShowStartupPermissions(true)}
+              />
+            </Suspense>
           )}
         </main>
       </div>
 
       {/* Immediate Device Permissions Onboarding Modal */}
-      <StartupPermissionsModal
-        isOpen={showStartupPermissions}
-        downloadedModels={downloadedModels}
-        onClose={() => setShowStartupPermissions(false)}
-        onPermissionsUpdated={() => {
-          if (isFolderProvisioned()) setIsFolderReady(true);
-        }}
-      />
+      {showStartupPermissions && (
+        <Suspense fallback={null}>
+          <StartupPermissionsModal
+            isOpen={showStartupPermissions}
+            downloadedModels={downloadedModels}
+            onClose={() => setShowStartupPermissions(false)}
+            onPermissionsUpdated={() => {
+              if (isFolderProvisioned()) setIsFolderReady(true);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 
